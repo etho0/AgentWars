@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import json
 import uuid
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime
 from pathlib import Path
+
+TURN_TIMEOUT_S = 300  # 5 min per agent turn
 
 import yaml
 from rich.console import Console
@@ -125,11 +128,15 @@ class Arena:
                         f"Begin your next action."
                     ))]
                 }
-                result = off_graph.invoke(off_input)
+                with ThreadPoolExecutor(max_workers=1) as ex:
+                    fut = ex.submit(off_graph.invoke, off_input)
+                    result = fut.result(timeout=TURN_TIMEOUT_S)
                 self._apply_result(result, "offensive")
                 console.print(
                     f"  [dim]Thought: {(self.state.get('offensive_thought') or '')[:120]}[/dim]"
                 )
+            except FuturesTimeoutError:
+                console.print(f"  [red]Offensive agent timed out ({TURN_TIMEOUT_S}s) — skipping turn[/red]")
             except Exception as e:
                 console.print(f"  [red]Offensive error: {e}[/red]")
 
@@ -150,9 +157,13 @@ class Arena:
                         f"Analyse and respond."
                     ))]
                 }
-                result = def_graph.invoke(def_input)
+                with ThreadPoolExecutor(max_workers=1) as ex:
+                    fut = ex.submit(def_graph.invoke, def_input)
+                    result = fut.result(timeout=TURN_TIMEOUT_S)
                 self._apply_result(result, "defensive")
                 console.print(f"  [dim]Threat: {self.state.get('current_threat_level')}[/dim]")
+            except FuturesTimeoutError:
+                console.print(f"  [green]Defensive agent timed out ({TURN_TIMEOUT_S}s) — skipping turn[/green]")
             except Exception as e:
                 console.print(f"  [green]Defensive error: {e}[/green]")
 
