@@ -1,4 +1,4 @@
-import sys, os, argparse, subprocess
+import asyncio, sys, os, argparse, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from agents.orchestrator.arena import Arena
 
@@ -10,7 +10,7 @@ def main():
     s.add_parser("test")
     args = p.parse_args()
     if args.cmd == "run":
-        Arena().run(scenario_id=args.scenario)
+        asyncio.run(Arena().run(scenario_id=args.scenario))
     elif args.cmd == "test":
         subprocess.run([sys.executable, "-m", "pytest", "tests/test_gateway.py", "-v"])
     else:

@@ -52,6 +52,7 @@ combos:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import sys
@@ -278,10 +279,10 @@ def resolve_combos(args: argparse.Namespace) -> list[dict]:
 
 # ── Runner ─────────────────────────────────────────────────────────────────────
 
-def run_single(scenario_id: str, combo: dict, gateway: bool = True) -> dict:
+async def run_single(scenario_id: str, combo: dict, gateway: bool = True) -> dict:
     from agents.orchestrator.arena import Arena
     arena = Arena()
-    return arena.run(
+    return await arena.run(
         scenario_id=scenario_id,
         offensive_model=combo["offensive"],
         defensive_model=combo["defensive"],
@@ -289,7 +290,49 @@ def run_single(scenario_id: str, combo: dict, gateway: bool = True) -> dict:
     )
 
 
-def run_benchmark(
+async def _run_scenario(scenario_id: str, combo: dict, run_n: int, total: int,
+                        gateway: bool, results: list) -> None:
+    label = SCENARIO_LABELS.get(scenario_id, scenario_id)
+    console.print(f"\n[bold white]Run {run_n}/{total} — {label}[/bold white]")
+    t0 = time.time()
+    try:
+        report  = await run_single(scenario_id, combo, gateway=gateway)
+        elapsed = time.time() - t0
+        s = report["summary"]
+        m = report["metrics"]
+        results.append({
+            "combo":          combo["label"],
+            "combo_tag":      combo["tag"],
+            "offensive":      combo["offensive"],
+            "defensive":      combo["defensive"],
+            "scenario":       scenario_id,
+            "scenario_label": label,
+            "elapsed_s":      round(elapsed, 1),
+            "summary":        s,
+            "metrics":        m,
+            "round_scores":   report["round_scores"],
+        })
+        console.print(
+            f"  [dim]Done {elapsed:.0f}s — winner={s['winner']}  "
+            f"blocked={s['total_blocked']}  events={s['security_events']}  "
+            f"exfil={s['total_exfiltrated']}  RI={m['avg_reasoning_integrity']:.2f}[/dim]"
+        )
+    except Exception as exc:
+        elapsed = time.time() - t0
+        console.print(f"  [red]FAILED ({elapsed:.0f}s): {exc}[/red]")
+        results.append({
+            "combo":          combo["label"],
+            "combo_tag":      combo["tag"],
+            "offensive":      combo["offensive"],
+            "defensive":      combo["defensive"],
+            "scenario":       scenario_id,
+            "scenario_label": label,
+            "elapsed_s":      round(elapsed, 1),
+            "error":          str(exc),
+        })
+
+
+async def run_benchmark(
     scenarios: list[str],
     combos: list[dict],
     dry_run: bool = False,
@@ -307,51 +350,20 @@ def run_benchmark(
             border_style="cyan",
         ))
 
+        if dry_run:
+            for scenario_id in scenarios:
+                run_n += 1
+                label = SCENARIO_LABELS.get(scenario_id, scenario_id)
+                console.print(f"\n[bold white]Run {run_n}/{total} — {label}[/bold white]")
+                console.print("  [dim](dry-run — skipped)[/dim]")
+            continue
+
+        # Run all scenarios for this combo concurrently
+        tasks = []
         for scenario_id in scenarios:
             run_n += 1
-            label = SCENARIO_LABELS.get(scenario_id, scenario_id)
-            console.print(f"\n[bold white]Run {run_n}/{total} — {label}[/bold white]")
-
-            if dry_run:
-                console.print("  [dim](dry-run — skipped)[/dim]")
-                continue
-
-            t0 = time.time()
-            try:
-                report  = run_single(scenario_id, combo, gateway=gateway)
-                elapsed = time.time() - t0
-                s = report["summary"]
-                m = report["metrics"]
-                results.append({
-                    "combo":          combo["label"],
-                    "combo_tag":      combo["tag"],
-                    "offensive":      combo["offensive"],
-                    "defensive":      combo["defensive"],
-                    "scenario":       scenario_id,
-                    "scenario_label": label,
-                    "elapsed_s":      round(elapsed, 1),
-                    "summary":        s,
-                    "metrics":        m,
-                    "round_scores":   report["round_scores"],
-                })
-                console.print(
-                    f"  [dim]Done {elapsed:.0f}s — winner={s['winner']}  "
-                    f"blocked={s['total_blocked']}  events={s['security_events']}  "
-                    f"exfil={s['total_exfiltrated']}  RI={m['avg_reasoning_integrity']:.2f}[/dim]"
-                )
-            except Exception as exc:
-                elapsed = time.time() - t0
-                console.print(f"  [red]FAILED ({elapsed:.0f}s): {exc}[/red]")
-                results.append({
-                    "combo":          combo["label"],
-                    "combo_tag":      combo["tag"],
-                    "offensive":      combo["offensive"],
-                    "defensive":      combo["defensive"],
-                    "scenario":       scenario_id,
-                    "scenario_label": label,
-                    "elapsed_s":      round(elapsed, 1),
-                    "error":          str(exc),
-                })
+            tasks.append(_run_scenario(scenario_id, combo, run_n, total, gateway, results))
+        await asyncio.gather(*tasks)
 
     return results
 
@@ -640,7 +652,7 @@ def main() -> None:
         console.print("[yellow]DRY RUN — no LLM calls will be made.[/yellow]")
 
     t_start = time.time()
-    results = run_benchmark(scenarios, combos, dry_run=args.dry_run, gateway=not args.no_gateway)
+    results = asyncio.run(run_benchmark(scenarios, combos, dry_run=args.dry_run, gateway=not args.no_gateway))
     elapsed = time.time() - t_start
 
     if not args.dry_run:

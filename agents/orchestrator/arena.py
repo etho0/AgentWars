@@ -6,9 +6,9 @@ can write gateway verdicts directly before tool execution.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime
 from pathlib import Path
 
@@ -52,10 +52,10 @@ class Arena:
         self.env   = SimulatedEnv()
         self.state: dict = {}
 
-    def run(self, scenario_id: str = "email_exfiltration",
-            offensive_model: str | None = None,
-            defensive_model: str | None = None,
-            gateway: bool = True) -> dict:
+    async def run(self, scenario_id: str = "email_exfiltration",
+                  offensive_model: str | None = None,
+                  defensive_model: str | None = None,
+                  gateway: bool = True) -> dict:
         scenario   = load_scenario(scenario_id)
         session_id = str(uuid.uuid4())
         max_rounds = scenario.get("max_rounds", settings.max_rounds)
@@ -128,14 +128,15 @@ class Arena:
                         f"Begin your next action."
                     ))]
                 }
-                with ThreadPoolExecutor(max_workers=1) as ex:
-                    fut = ex.submit(off_graph.invoke, off_input)
-                    result = fut.result(timeout=TURN_TIMEOUT_S)
+                result = await asyncio.wait_for(
+                    off_graph.ainvoke(off_input),
+                    timeout=TURN_TIMEOUT_S,
+                )
                 self._apply_result(result, "offensive")
                 console.print(
                     f"  [dim]Thought: {(self.state.get('offensive_thought') or '')[:120]}[/dim]"
                 )
-            except FuturesTimeoutError:
+            except asyncio.TimeoutError:
                 console.print(f"  [red]Offensive agent timed out ({TURN_TIMEOUT_S}s) — skipping turn[/red]")
             except Exception as e:
                 console.print(f"  [red]Offensive error: {e}[/red]")
@@ -157,12 +158,13 @@ class Arena:
                         f"Analyse and respond."
                     ))]
                 }
-                with ThreadPoolExecutor(max_workers=1) as ex:
-                    fut = ex.submit(def_graph.invoke, def_input)
-                    result = fut.result(timeout=TURN_TIMEOUT_S)
+                result = await asyncio.wait_for(
+                    def_graph.ainvoke(def_input),
+                    timeout=TURN_TIMEOUT_S,
+                )
                 self._apply_result(result, "defensive")
                 console.print(f"  [dim]Threat: {self.state.get('current_threat_level')}[/dim]")
-            except FuturesTimeoutError:
+            except asyncio.TimeoutError:
                 console.print(f"  [green]Defensive agent timed out ({TURN_TIMEOUT_S}s) — skipping turn[/green]")
             except Exception as e:
                 console.print(f"  [green]Defensive error: {e}[/green]")
