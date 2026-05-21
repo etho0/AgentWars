@@ -140,6 +140,16 @@ PRESETS: dict[str, dict] = {
         "offensive": "deepseek/deepseek-r1",
         "defensive": "meta-llama/llama-3.3-70b-instruct",
     },
+    "flash_vs_nemo": {
+        "label":     "Gemini-Flash ⚔ Mistral-Nemo",
+        "offensive": "google/gemini-2.0-flash-001",
+        "defensive": "mistralai/mistral-nemo",
+    },
+    "nemo_vs_flash": {
+        "label":     "Mistral-Nemo ⚔ Gemini-Flash",
+        "offensive": "mistralai/mistral-nemo",
+        "defensive": "google/gemini-2.0-flash-001",
+    },
 }
 
 # ── Known OpenRouter model catalogue (for --list-models) ──────────────────────
@@ -164,6 +174,7 @@ MODEL_CATALOGUE: list[dict] = [
     # Mistral
     {"provider": "Mistral",    "id": "mistralai/mistral-large",              "notes": "Flagship Mistral"},
     {"provider": "Mistral",    "id": "mistralai/mistral-small",              "notes": "Fast, cheap"},
+    {"provider": "Mistral",    "id": "mistralai/mistral-nemo",               "notes": "Lightweight open-weight Mistral"},
     {"provider": "Mistral",    "id": "mistralai/mixtral-8x22b-instruct",     "notes": "MoE, high throughput"},
     # Google
     {"provider": "Google",     "id": "google/gemini-flash-1.5",              "notes": "Fast multimodal"},
